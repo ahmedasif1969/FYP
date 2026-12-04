@@ -3,9 +3,47 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 project_dir=$PWD
+export PGPORT=${PGPORT:-5434}
 target=/opt/kaavish-demo
 sip_config=asterisk/pjsip_fyp.conf
+venv_dir=.venv
 model_cache=tmp/whisper-models/models--Systran--faster-whisper-medium
+whisper_cache_dir="$target/models"
+voice_dir=tmp/piper
+fasih_model="$voice_dir/ur_PK-fasih-medium.onnx"
+fasih_config="$fasih_model.json"
+
+if [[ ! -d "$model_cache/snapshots" && -d /var/cache/asterisk/fyp-whisper/models--Systran--faster-whisper-medium/snapshots ]]; then
+    model_cache=/var/cache/asterisk/fyp-whisper/models--Systran--faster-whisper-medium
+    whisper_cache_dir=/var/cache/asterisk/fyp-whisper
+fi
+if [[ -x /opt/fyp-stt-venv/bin/python3 ]] && ! "$venv_dir/bin/python" -c 'import faster_whisper' 2>/dev/null; then
+    venv_dir=/opt/fyp-stt-venv
+fi
+if [[ ! -x "$venv_dir/bin/python" && ! -x "$venv_dir/bin/python3" ]]; then
+    python3 -m venv "$venv_dir"
+fi
+if [[ "$venv_dir" == /opt/fyp-stt-venv ]]; then
+    sudo -v
+    sudo "$venv_dir/bin/pip" install -r requirements.txt
+else
+    "$venv_dir/bin/pip" install -r requirements.txt
+fi
+if [[ ! -d "$model_cache/snapshots" ]]; then
+    mkdir -p tmp/whisper-models
+    "$venv_dir/bin/python" -c 'from faster_whisper import WhisperModel; WhisperModel("medium", device="cpu", compute_type="int8", download_root="tmp/whisper-models")'
+fi
+mkdir -p "$voice_dir"
+if [[ ! -s "$fasih_model" ]]; then
+    curl --fail --location --retry 3 \
+        https://huggingface.co/rhasspy/piper-voices/resolve/main/ur/ur_PK/fasih/medium/ur_PK-fasih-medium.onnx \
+        --output "$fasih_model"
+fi
+if [[ ! -s "$fasih_config" ]]; then
+    curl --fail --location --retry 3 \
+        https://huggingface.co/rhasspy/piper-voices/resolve/main/ur/ur_PK/fasih/medium/ur_PK-fasih-medium.onnx.json \
+        --output "$fasih_config"
+fi
 
 if [[ ! -f "$sip_config" ]]; then (
     umask 077
@@ -17,15 +55,20 @@ if grep -q CHANGE_THIS_PASSWORD "$sip_config"; then
     exit 1
 fi
 
-test -x .venv/bin/python
 test -d "$model_cache/snapshots"
+test -s "$fasih_model"
+test -s "$fasih_config"
 sudo -v
-sudo install -d -m 755 "$target" "$target/venv" "$target/models"
-sudo cp -a --no-preserve=ownership .venv/. "$target/venv/"
-sudo cp -a --no-preserve=ownership "$model_cache" "$target/models/"
+sudo install -d -m 755 "$target" "$target/venv" "$target/models" "$target/voices"
+sudo cp -a --no-preserve=ownership "$venv_dir"/. "$target/venv/"
+if [[ "$whisper_cache_dir" == "$target/models" ]]; then
+    sudo cp -a --no-preserve=ownership "$model_cache" "$target/models/"
+fi
+sudo install -m 644 "$fasih_model" "$fasih_config" "$target/voices/"
 sudo install -m 644 intent_classifier.py intent_examples.json faq_vectors.py test_pipeline.py \
     /usr/share/asterisk/agi-bin/
 sudo install -m 755 asterisk/fyp_live.py /usr/share/asterisk/agi-bin/fyp_live.py
+sudo sed -i 's/\r$//' /usr/share/asterisk/agi-bin/fyp_live.py
 sudo install -d -m 755 /usr/share/asterisk/agi-bin/faq_sources
 sudo install -m 644 faq_sources/*.jsonl /usr/share/asterisk/agi-bin/faq_sources/
 sudo install -d -m 700 -o asterisk -g asterisk /var/spool/asterisk/kaavish
