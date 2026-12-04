@@ -54,6 +54,22 @@ while the call is active, run from the cloned repository in WSL:
 sudo python3 watch_calls.py --live
 ```
 
+## Live dashboard
+
+From a Windows PowerShell window, start the local dashboard using the WSL path
+to your clone (quote it if the path contains spaces):
+
+```powershell
+wsl -d Ubuntu-22.04 -u root -- python3 "/mnt/c/path/to/Fyp/dashboard.py"
+```
+
+Leave that window open and visit `http://localhost:8765` in your laptop browser.
+The dashboard can start Asterisk and shows service status, active calls, and
+each live stage: audio capture, Whisper transcript, intent, FAQ result, Qwen,
+Piper, and saved reply. New stages appear during the call as they complete.
+The server listens on localhost only; call text is not exposed to the Wi-Fi.
+Running the dashboard also keeps WSL active while it is open.
+
 The classifier routes Health Services and Community Services questions to the
 FAQ collections in `faq_sources/`. Hospital location questions require one
 recognized branch name before searching that branch's FAQ. Qwen is called

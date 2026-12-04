@@ -69,6 +69,9 @@ sudo install -m 644 intent_classifier.py intent_examples.json faq_vectors.py tes
     /usr/share/asterisk/agi-bin/
 sudo install -m 755 asterisk/fyp_live.py /usr/share/asterisk/agi-bin/fyp_live.py
 sudo sed -i 's/\r$//' /usr/share/asterisk/agi-bin/fyp_live.py
+sudo touch /var/log/asterisk/fyp_events.jsonl /var/log/asterisk/fyp_transcripts.jsonl
+sudo chown asterisk:asterisk /var/log/asterisk/fyp_events.jsonl /var/log/asterisk/fyp_transcripts.jsonl
+sudo chmod 640 /var/log/asterisk/fyp_events.jsonl /var/log/asterisk/fyp_transcripts.jsonl
 sudo install -d -m 755 /usr/share/asterisk/agi-bin/faq_sources
 sudo install -m 644 faq_sources/*.jsonl /usr/share/asterisk/agi-bin/faq_sources/
 sudo install -d -m 700 -o asterisk -g asterisk /var/spool/asterisk/kaavish

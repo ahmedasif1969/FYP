@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FYP Call Dashboard</title>
+  <style>
+    :root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #eaf0ed; background: #101a19; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; }
+    button { font: inherit; cursor: pointer; }
+    .shell { max-width: 1320px; margin: auto; padding: 34px 28px 80px; }
+    .topline { display: flex; justify-content: space-between; gap: 20px; align-items: center; color: #9fb4ad; font-size: 12px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+    .live { display: inline-flex; align-items: center; gap: 9px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #74d7a7; box-shadow: 0 0 0 4px #74d7a71c; }
+    h1 { font-size: clamp(38px, 5.8vw, 76px); line-height: 1; letter-spacing: -.055em; font-weight: 650; margin: 54px 0 12px; }
+    .intro { color: #a8b9b3; font-size: 16px; line-height: 1.5; margin: 0 0 34px; max-width: 690px; }
+    .services { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+    .card, .panel { background: #182522; border: 1px solid #2c4039; border-radius: 15px; }
+    .card { padding: 22px; min-height: 138px; }
+    .label { color: #9eb2aa; font-size: 11px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+    .service-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 18px; }
+    .state { display: inline-flex; gap: 8px; align-items: center; font-size: 21px; font-weight: 600; letter-spacing: -.03em; text-transform: capitalize; }
+    .state::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #d98f68; }
+    .state.on::before { background: #74d7a7; }
+    .start { border: 0; border-radius: 8px; background: #a8e1b6; color: #102119; padding: 10px 14px; font-size: 13px; font-weight: 750; }
+    .start:hover { background: #c3efcc; }
+    .start:disabled { opacity: .5; cursor: default; }
+    .meta { margin: 10px 0 0; color: #a8b9b3; font-size: 13px; }
+    .main { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 16px; }
+    .panel { padding: 24px; min-width: 0; }
+    .panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 22px; }
+    h2 { font-size: 22px; letter-spacing: -.03em; margin: 0; font-weight: 630; }
+    .hint { color: #8ea49b; font-size: 12px; }
+    .field { border-top: 1px solid #2c4039; padding: 20px 0; }
+    .field:last-child { padding-bottom: 0; }
+    .value { margin: 12px 0 0; color: #eef5ef; font-size: 17px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .muted { color: #8fa49b; }
+    .timeline { max-height: 680px; overflow: auto; padding-right: 5px; }
+    .event { position: relative; border-top: 1px solid #2c4039; padding: 17px 0 17px 24px; }
+    .event::before { content: ''; position: absolute; top: 23px; left: 0; width: 8px; height: 8px; border: 2px solid #84cdaa; border-radius: 50%; }
+    .event-title { font-weight: 650; font-size: 15px; }
+    .event-meta { color: #8ea49b; font-size: 11px; margin-top: 4px; }
+    .event-detail { color: #c4d2ca; font-size: 13px; line-height: 1.5; margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .empty { color: #96aa9e; padding: 12px 0 28px; line-height: 1.5; }
+    .notice { min-height: 22px; margin: 14px 0 0; font-size: 13px; color: #e9b79f; }
+    @media (max-width: 850px) { .services, .main { grid-template-columns: 1fr; } h1 { margin-top: 40px; } }
+    @media (max-width: 520px) { .shell { padding: 22px 16px 50px; } .card, .panel { padding: 19px; } .topline { align-items: flex-start; flex-direction: column; gap: 8px; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="topline"><span>FYP / Voice operations</span><span class="live"><span class="dot"></span>Local dashboard · extension 103</span></div>
+    <h1>Call pipeline</h1>
+    <p class="intro">Start Asterisk, call 103 from Linphone, and watch each turn move through speech capture, Whisper, intent, FAQ search, Qwen, and Piper.</p>
+
+    <section class="services" aria-label="Service status">
+      <div class="card"><div class="label">Phone server</div><div class="service-row"><span id="asterisk" class="state">Checking</span><button id="start" class="start" type="button">Start Asterisk</button></div><p class="meta" id="calls">Checking active calls…</p></div>
+      <div class="card"><div class="label">Language models</div><div class="service-row"><span id="ollama" class="state">Checking</span></div><p class="meta">Ollama · Qwen and FAQ embeddings</p></div>
+      <div class="card"><div class="label">Call records</div><div class="service-row"><span id="postgresql" class="state">Checking</span></div><p class="meta">PostgreSQL · transcripts and replies</p></div>
+    </section>
+
+    <div class="main">
+      <section class="panel" aria-label="Latest turn">
+        <div class="panel-head"><h2>Latest turn</h2><span id="call-id" class="hint">Waiting for a call</span></div>
+        <div class="field"><div class="label">Whisper transcript</div><p id="transcript" class="value muted">Nothing transcribed yet.</p></div>
+        <div class="field"><div class="label">Intent</div><p id="intent" class="value muted">Waiting for classification.</p></div>
+        <div class="field"><div class="label">FAQ</div><p id="faq" class="value muted">Waiting for search.</p></div>
+        <div class="field"><div class="label">Reply</div><p id="reply" class="value muted">Waiting for a reply.</p><p id="reply-source" class="meta"></p></div>
+      </section>
+      <section class="panel" aria-label="Live event timeline">
+        <div class="panel-head"><h2>Live steps</h2><span class="hint">Updates automatically</span></div>
+        <div id="timeline" class="timeline"><p id="empty" class="empty">No events yet. Start Asterisk, then call 103 and speak after the beep.</p></div>
+      </section>
+    </div>
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+  </main>
+  <script>
+    const titles = {
+      call_started: 'Call connected', listening: 'Listening for speech', audio_captured: 'Audio captured',
+      whisper_started: 'Whisper is transcribing', whisper_error: 'Whisper error', transcript: 'Transcript ready', intent: 'Intent classified',
+      hospital_branch: 'Hospital branch check', faq_search: 'Searching FAQs', faq_result: 'FAQ result',
+      faq_error: 'FAQ search error', qwen_started: 'Qwen is writing', qwen_complete: 'Qwen reply ready',
+      qwen_error: 'Qwen error', qwen_empty: 'Qwen returned no text', qwen_fallback: 'Using FAQ answer',
+      scripted_selected: 'Using scripted answer', tts_started: 'Piper is speaking',
+      tts_ready: 'Speech audio ready', reply_ready: 'Reply chosen', pipeline_error: 'Pipeline error', saved: 'Turn saved', save_error: 'Save error'
+    };
+    const $ = id => document.getElementById(id);
+    let offset = 0;
+    let latestCall = null;
+    let eventBusy = false;
+
+    function detail(e) {
+      if (e.stage === 'transcript' || e.stage === 'qwen_complete') return e.text || '(no speech detected)';
+      if (e.stage === 'intent') return `${e.intent} · score ${e.score}`;
+      if (e.stage === 'faq_result') return e.faq_id ? `${e.faq_id}${e.distance == null ? '' : ' · distance ' + Number(e.distance).toFixed(3)}` : 'No matching FAQ';
+      if (e.stage === 'hospital_branch') return e.branch_ids?.length ? e.branch_ids.join(', ') : 'No recognized hospital name';
+      if (e.stage === 'audio_captured') return `${e.seconds} seconds of speech audio`;
+      if (e.stage === 'qwen_started') return e.model || '';
+      if (e.stage === 'reply_ready') return `${e.text || '(empty)'} · ${e.source || ''}`;
+      if (['qwen_error', 'faq_error', 'whisper_error', 'pipeline_error', 'save_error'].includes(e.stage)) return e.message || e.error || '';
+      if (e.stage === 'faq_search') return e.programme || '';
+      if (e.stage === 'scripted_selected') return e.reason || '';
+      if (e.stage === 'tts_started') return e.voice || '';
+      return '';
+    }
+
+    function renderEvent(e) {
+      $('empty')?.remove();
+      const card = document.createElement('article');
+      card.className = 'event';
+      const title = document.createElement('div');
+      title.className = 'event-title';
+      title.textContent = titles[e.stage] || e.stage;
+      const meta = document.createElement('div');
+      meta.className = 'event-meta';
+      meta.textContent = `${new Date(e.time).toLocaleTimeString()} · Call ${e.call_id}`;
+      card.append(title, meta);
+      const info = detail(e);
+      if (info) { const body = document.createElement('div'); body.className = 'event-detail'; body.textContent = info; card.append(body); }
+      $('timeline').prepend(card);
+      while ($('timeline').children.length > 100) $('timeline').lastElementChild.remove();
+    }
+
+    function updateLatest(e) {
+      if (e.stage === 'call_started' || latestCall === null) {
+        latestCall = e.call_id;
+        $('call-id').textContent = `Call ${e.call_id}`;
+        for (const id of ['transcript', 'intent', 'faq', 'reply']) { $(id).textContent = 'Waiting…'; $(id).classList.add('muted'); }
+        $('reply-source').textContent = '';
+      }
+      if (e.call_id !== latestCall) return;
+      const set = (id, value) => { $(id).textContent = value; $(id).classList.remove('muted'); };
+      if (e.stage === 'transcript') set('transcript', e.text || '(no speech detected)');
+      if (e.stage === 'intent') set('intent', `${e.intent} · score ${e.score}`);
+      if (e.stage === 'faq_result') set('faq', e.faq_id || 'No matching FAQ');
+      if (e.stage === 'reply_ready') { set('reply', e.text || '(empty)'); $('reply-source').textContent = `Source: ${e.source}`; }
+    }
+
+    async function pollEvents() {
+      if (eventBusy) return;
+      eventBusy = true;
+      try {
+        const response = await fetch(`/api/events?offset=${offset}`, {cache: 'no-store'});
+        if (!response.ok) throw new Error('Event stream unavailable');
+        const data = await response.json();
+        offset = data.offset;
+        for (const event of data.events) { renderEvent(event); updateLatest(event); }
+        $('notice').textContent = '';
+      } catch (error) { $('notice').textContent = error.message; }
+      finally { eventBusy = false; }
+    }
+
+    async function pollStatus() {
+      try {
+        const response = await fetch('/api/status', {cache: 'no-store'});
+        if (!response.ok) throw new Error('Status unavailable');
+        const data = await response.json();
+        for (const id of ['asterisk', 'ollama', 'postgresql']) {
+          $(id).textContent = data[id] || 'unknown';
+          $(id).classList.toggle('on', data[id] === 'active');
+        }
+        $('start').disabled = data.asterisk === 'active';
+        $('calls').textContent = data.calls.length ? `${data.calls.length} active call${data.calls.length === 1 ? '' : 's'} · ${data.calls.map(c => `${c.extension}: ${c.activity}`).join(', ')}` : 'No active calls';
+      } catch (error) { $('notice').textContent = error.message; }
+    }
+
+    $('start').addEventListener('click', async () => {
+      $('start').disabled = true;
+      $('start').textContent = 'Starting…';
+      try {
+        const response = await fetch('/api/start-asterisk', {method: 'POST', headers: {'X-FYP-Dashboard': '1'}});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not start Asterisk');
+        $('notice').textContent = 'Asterisk started. Dial 103 in Linphone.';
+        await pollStatus();
+      } catch (error) { $('notice').textContent = error.message; $('start').disabled = false; }
+      finally { $('start').textContent = 'Start Asterisk'; }
+    });
+    pollStatus(); pollEvents();
+    setInterval(pollStatus, 5000);
+    setInterval(pollEvents, 1200);
+  </script>
+</body>
+</html>

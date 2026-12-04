@@ -57,7 +57,7 @@ def retrieve_faq(intent, words, allowed_ids=None):
     return matches[0][1]
 
 
-def compose_local_reply(model, transcript, faq):
+def compose_local_reply(model, transcript, faq, event_sink=None):
     facts, _ = faq
     request = Request(
         "http://127.0.0.1:11434/api/generate",
@@ -88,9 +88,13 @@ def compose_local_reply(model, transcript, faq):
         with build_opener(ProxyHandler({})).open(request, timeout=90) as response:
             result = json.load(response)
         reply = " ".join(result["response"].split())
-    except (URLError, OSError, ValueError, KeyError, AttributeError, TypeError):
+    except (URLError, OSError, ValueError, KeyError, AttributeError, TypeError) as error:
+        if event_sink:
+            event_sink("qwen_error", error=type(error).__name__, message=str(error)[:180])
         return None
 
+    if not reply and event_sink:
+        event_sink("qwen_empty")
     return reply or None
 
 
@@ -136,7 +140,11 @@ def store_call(call_id, transcript, intent, score, programme, reply, model, repl
 
 
 def generate_reply(transcript, reply_wav, awaiting_hospital=False, llm_model=None,
-                   qwen_only=False, use_vector_search=False):
+                   qwen_only=False, use_vector_search=False, event_sink=None):
+    def emit(stage, **details):
+        if event_sink:
+            event_sink(stage, **details)
+
     intent, score = classify_request(transcript)
     question = re.sub(r"\bkodangi\b", "Korangi", transcript, flags=re.IGNORECASE)
     tokens = IntentClassifier.tokens(question)
@@ -145,6 +153,7 @@ def generate_reply(transcript, reply_wav, awaiting_hospital=False, llm_model=Non
     followup = awaiting_hospital and bool(branches) and len(tokens) <= 4
     if followup:
         intent, score = "health_services", 0.0
+    emit("intent", intent=intent, score=round(score, 3))
     programme = select_reply_route(intent)
     route = intent if programme else None
     reply = HANDOFF_REPLY
@@ -161,15 +170,20 @@ def generate_reply(transcript, reply_wav, awaiting_hospital=False, llm_model=Non
     if location_request and not words & {"appointment", "book", "donate", "camp"}:
         allowed_ids = list(branches) if len(branches) == 1 else []
         reply = BRANCH_QUESTION
+        emit("hospital_branch", branch_ids=allowed_ids)
     if use_vector_search and route:
+        emit("faq_search", programme=programme)
         try:
             entry, faq_distance = retrieve_vector_faq(route, question[:300], allowed_ids)
         except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+            emit("faq_error", message=str(error)[:180])
             print(f"FAQ vector retrieval failed: {error}", file=sys.stderr)
             reply = "I could not look up the service details. Please contact the Karachi office."
     elif route:
+        emit("faq_search", programme=programme)
         entry = retrieve_faq(route, words, allowed_ids)
     faq_id = entry["id"] if entry else None
+    emit("faq_result", faq_id=faq_id, distance=faq_distance)
     faq = None
     if entry:
         reply = entry["answer"]
@@ -180,13 +194,20 @@ def generate_reply(transcript, reply_wav, awaiting_hospital=False, llm_model=Non
     if qwen_only and route and faq is None:
         faq = (reply, ())
     if llm_model and faq:
-        generated = compose_local_reply(llm_model, question, faq)
+        emit("qwen_started", model=llm_model)
+        generated = compose_local_reply(llm_model, question, faq, event_sink=emit)
         reply_source = "scripted_fallback"
         if generated:
             reply, reply_source = generated, llm_model
+            emit("qwen_complete", text=generated)
         elif qwen_only:
             return intent, score, programme, "", "qwen_failed", faq_id, faq_distance
+        else:
+            emit("qwen_fallback", source="faq_answer")
+    else:
+        emit("scripted_selected", reason="no_matching_faq" if llm_model else "llm_disabled")
     reply_wav.parent.mkdir(parents=True, exist_ok=True)
+    emit("tts_started", voice="PiperHub Fasih")
     with tempfile.TemporaryDirectory() as directory:
         from piper import PiperVoice
         from piper.config import SynthesisConfig
@@ -208,6 +229,7 @@ def generate_reply(transcript, reply_wav, awaiting_hospital=False, llm_model=Non
              "-i", str(piper_wav), "-ar", "8000", "-ac", "1", "-c:a", "pcm_s16le",
              str(reply_wav.absolute())], check=True,
         )
+    emit("tts_ready")
     return intent, score, programme, reply, reply_source, faq_id, faq_distance
 
 

@@ -16,6 +16,24 @@ from pathlib import Path
 from test_pipeline import BRANCH_QUESTION, LOCAL_MODELS, generate_reply, store_call, translate_audio
 
 
+def record_event(call_id, stage, **details):
+    event = {
+        "time": datetime.now(timezone.utc).isoformat(),
+        "call_id": call_id,
+        "stage": stage,
+        **details,
+    }
+    path = os.environ.get("FYP_EVENT_PATH", "/var/log/asterisk/fyp_events.jsonl")
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o640)
+        try:
+            os.write(descriptor, (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8"))
+        finally:
+            os.close(descriptor)
+    except OSError as error:
+        print(f"Kaavish event log {call_id}: {error}", file=sys.stderr)
+
+
 def capture_speech(audio_fd, recording):
     """Collect a single question from 8 kHz, 16-bit EAGI audio."""
     frame = struct.Struct("<160h")
@@ -74,17 +92,34 @@ def main():
     os.environ.setdefault("PGPORT", "5434")
     model = "medium"
     voice_mode = agi.get("agi_arg_3") == "voice"
+    record_event(call_id, "call_started", extension=agi.get("agi_extension", ""))
     if voice_mode:
+        record_event(call_id, "listening")
         capture_speech(3, recording)
     with wave.open(str(recording), "rb") as audio:
         has_audio = audio.getnframes() > 0
-    transcript = translate_audio(recording, model) if has_audio else ""
-    intent, score, programme, reply, reply_source, faq_id, faq_distance = generate_reply(
-        transcript, reply_wav, awaiting_hospital=agi.get("agi_arg_4") == "hospital",
-        llm_model=os.getenv("FYP_LLM_MODEL", LOCAL_MODELS[0]) if voice_mode else None,
-        qwen_only=agi.get("agi_arg_5") == "strict",
-        use_vector_search=True,
-    )
+        audio_seconds = round(audio.getnframes() / audio.getframerate(), 2)
+    record_event(call_id, "audio_captured", seconds=audio_seconds)
+    if has_audio:
+        record_event(call_id, "whisper_started", model=model)
+    try:
+        transcript = translate_audio(recording, model) if has_audio else ""
+    except Exception as error:
+        record_event(call_id, "whisper_error", message=f"{type(error).__name__}: {error}"[:180])
+        raise
+    record_event(call_id, "transcript", text=transcript, model=model)
+    try:
+        intent, score, programme, reply, reply_source, faq_id, faq_distance = generate_reply(
+            transcript, reply_wav, awaiting_hospital=agi.get("agi_arg_4") == "hospital",
+            llm_model=os.getenv("FYP_LLM_MODEL", LOCAL_MODELS[0]) if voice_mode else None,
+            qwen_only=agi.get("agi_arg_5") == "strict",
+            use_vector_search=True,
+            event_sink=lambda stage, **details: record_event(call_id, stage, **details),
+        )
+    except Exception as error:
+        record_event(call_id, "pipeline_error", message=f"{type(error).__name__}: {error}"[:180])
+        raise
+    record_event(call_id, "reply_ready", text=reply, source=reply_source)
     try:
         with open("/var/log/asterisk/fyp_transcripts.jsonl", "a", encoding="utf-8") as log:
             log.write(json.dumps({
@@ -98,7 +133,9 @@ def main():
         print(f"Kaavish transcript log {call_id}: {error}", file=sys.stderr)
     try:
         store_call(call_id, transcript, intent, score, programme, reply, model, reply_source, faq_id, faq_distance)
+        record_event(call_id, "saved")
     except (OSError, subprocess.SubprocessError) as error:
+        record_event(call_id, "save_error", message=str(error))
         print(f"Kaavish call {call_id}: {error}", file=sys.stderr)
     if voice_mode:
         context = "none"
