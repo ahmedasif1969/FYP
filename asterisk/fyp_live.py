@@ -83,6 +83,12 @@ def main():
     recording = Path(agi["agi_arg_1"])
     reply_wav = Path(agi["agi_arg_2"])
     call_id = agi["agi_uniqueid"]
+    remote_config = Path("/etc/asterisk/fyp_remote.conf")
+    if remote_config.is_file():
+        for line in remote_config.read_text(encoding="utf-8").splitlines():
+            key, separator, value = line.partition("=")
+            if separator and key in {"FYP_WHISPER_URL", "FYP_OLLAMA_URL", "FYP_WHISPER_MODEL"}:
+                os.environ[key] = value.strip()
     whisper_cache = "/var/cache/asterisk/fyp-whisper"
     if not Path(whisper_cache, "models--Systran--faster-whisper-medium", "snapshots").is_dir():
         whisper_cache = "/opt/kaavish-demo/models"
@@ -90,7 +96,7 @@ def main():
     os.environ.setdefault("FYP_PIPER_MODEL", "/opt/kaavish-demo/voices/ur_PK-fasih-medium.onnx")
     os.environ.setdefault("PGDATABASE", "kaavish_demo")
     os.environ.setdefault("PGPORT", "5434")
-    model = "medium"
+    model = os.environ.get("FYP_WHISPER_MODEL", "medium")
     voice_mode = agi.get("agi_arg_3") == "voice"
     record_event(call_id, "call_started", extension=agi.get("agi_extension", ""))
     if voice_mode:

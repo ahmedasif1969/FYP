@@ -60,7 +60,7 @@ def retrieve_faq(intent, words, allowed_ids=None):
 def compose_local_reply(model, transcript, faq, event_sink=None):
     facts, _ = faq
     request = Request(
-        "http://127.0.0.1:11434/api/generate",
+        os.environ.get("FYP_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/") + "/api/generate",
         data=json.dumps({
             "model": model,
             "system": (
@@ -80,6 +80,7 @@ def compose_local_reply(model, transcript, faq, event_sink=None):
             "prompt": json.dumps({"faq_facts": facts, "caller_question": transcript[:300]}),
             "stream": False,
             "think": False,
+            "keep_alive": "1h",
             "options": {"temperature": 0, "num_ctx": 2048, "num_predict": 128},
         }).encode(),
         headers={"Content-Type": "application/json"},
@@ -104,6 +105,18 @@ def classify_request(transcript):
 
 
 def translate_audio(audio, model_name):
+    remote_url = os.environ.get("FYP_WHISPER_URL")
+    if remote_url:
+        request = Request(
+            remote_url.rstrip("/") + "/transcribe",
+            data=Path(audio).read_bytes(),
+            headers={"Content-Type": "audio/wav"},
+            method="POST",
+        )
+        with build_opener(ProxyHandler({})).open(request, timeout=60) as response:
+            result = json.load(response)
+        return result["transcript"]
+
     from faster_whisper import WhisperModel
 
     cache = os.environ.get(
@@ -223,7 +236,7 @@ def generate_reply(transcript, reply_wav, awaiting_hospital=False, llm_model=Non
         voice = PiperVoice.load(str(model_path))
         piper_wav = Path(directory, "reply-piper.wav")
         with wave.open(str(piper_wav), "wb") as audio_file:
-            voice.synthesize_wav(reply, audio_file, syn_config=SynthesisConfig(length_scale=1.3))
+            voice.synthesize_wav(reply, audio_file, syn_config=SynthesisConfig(length_scale=1.7))
         subprocess.run(
             ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-n",
              "-i", str(piper_wav), "-ar", "8000", "-ac", "1", "-c:a", "pcm_s16le",

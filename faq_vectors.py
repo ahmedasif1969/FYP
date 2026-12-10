@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import os
 import subprocess
 from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
@@ -15,11 +16,11 @@ MIN_COSINE_SIMILARITY = 0.35
 
 def embed(texts):
     request = Request(
-        "http://127.0.0.1:11434/api/embed",
-        data=json.dumps({"model": EMBEDDING_MODEL, "input": texts}).encode(),
+        os.environ.get("FYP_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/") + "/api/embed",
+        data=json.dumps({"model": EMBEDDING_MODEL, "input": texts, "keep_alive": "1h"}).encode(),
         headers={"Content-Type": "application/json"},
     )
-    with build_opener(ProxyHandler({})).open(request, timeout=12) as response:
+    with build_opener(ProxyHandler({})).open(request, timeout=45) as response:
         vectors = json.load(response)["embeddings"]
     if len(vectors) != len(texts) or any(len(vector) != 384 for vector in vectors):
         raise ValueError("Unexpected FAQ embedding size")

@@ -7,11 +7,13 @@ import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import ProxyHandler, build_opener
 
 
 EVENT_PATH = Path(os.environ.get("FYP_EVENT_PATH", "/var/log/asterisk/fyp_events.jsonl"))
 PAGE_PATH = Path(__file__).with_name("dashboard.html")
 PORT = int(os.environ.get("FYP_DASHBOARD_PORT", "8765"))
+REMOTE_CONFIG = Path("/etc/asterisk/fyp_remote.conf")
 
 
 def command(*args, timeout=5):
@@ -24,6 +26,19 @@ def command(*args, timeout=5):
 def service_state(name):
     result = command("systemctl", "is-active", name)
     return result.stdout.strip() if isinstance(result, subprocess.CompletedProcess) else "unknown"
+
+
+def ollama_state():
+    if REMOTE_CONFIG.is_file():
+        for line in REMOTE_CONFIG.read_text(encoding="utf-8").splitlines():
+            key, separator, value = line.partition("=")
+            if separator and key == "FYP_OLLAMA_URL":
+                try:
+                    with build_opener(ProxyHandler({})).open(value.strip().rstrip("/") + "/api/version", timeout=2):
+                        return "active"
+                except OSError:
+                    return "inactive"
+    return service_state("ollama")
 
 
 def call_state():
@@ -90,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/status":
             self.send_json(200, {
                 "asterisk": service_state("asterisk"),
-                "ollama": service_state("ollama"),
+                "ollama": ollama_state(),
                 "postgresql": service_state("postgresql"),
                 "calls": call_state(),
             })
