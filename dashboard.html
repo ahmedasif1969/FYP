@@ -44,15 +44,48 @@
     .event-detail { color: #c4d2ca; font-size: 13px; line-height: 1.5; margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .empty { color: #96aa9e; padding: 12px 0 28px; line-height: 1.5; }
     .notice { min-height: 22px; margin: 14px 0 0; font-size: 13px; color: #e9b79f; }
+    [hidden] { display: none !important; }
+    .login { max-width: 430px; margin: 14vh auto 0; }
+    .login h1 { margin-top: 22px; font-size: 48px; }
+    .login-form { display: grid; gap: 14px; margin-top: 28px; }
+    .login-form label { color: #9eb2aa; font-size: 12px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+    .login-form input { width: 100%; border: 1px solid #395149; border-radius: 8px; background: #101a19; color: #eef5ef; padding: 12px; margin-top: 7px; }
+    .login-form button, .logout, .tab { border: 1px solid #395149; border-radius: 8px; background: #a8e1b6; color: #102119; padding: 10px 14px; font-weight: 750; }
+    .logout, .tab { background: transparent; color: #c4d2ca; }
+    .tabs { display: flex; gap: 8px; margin: 24px 0 16px; }
+    .tab.active { background: #a8e1b6; color: #102119; }
+    .history { display: grid; grid-template-columns: minmax(210px, .7fr) minmax(0, 1.5fr); gap: 16px; }
+    .call-list { max-height: 650px; overflow: auto; }
+    .call-item { display: block; width: 100%; text-align: left; border: 0; border-top: 1px solid #2c4039; background: transparent; color: #eaf0ed; padding: 15px 0; }
+    .call-item:hover, .call-item.selected { color: #a8e1b6; }
+    .call-item small { display: block; color: #8ea49b; margin-top: 5px; }
+    .admin-detail { min-height: 350px; }
+    .delete { border: 0; border-radius: 8px; background: #c76f68; color: #fff; padding: 10px 14px; font-weight: 750; margin-top: 22px; }
     @media (max-width: 850px) { .services, .main { grid-template-columns: 1fr; } h1 { margin-top: 40px; } }
     @media (max-width: 520px) { .shell { padding: 22px 16px 50px; } .card, .panel { padding: 19px; } .topline { align-items: flex-start; flex-direction: column; gap: 8px; } }
   </style>
 </head>
 <body>
-  <main class="shell">
+  <section id="login" class="shell login" hidden>
+    <div class="topline"><span>FYP / Voice operations</span><span>Administrator access</span></div>
+    <h1>Dashboard login</h1>
+    <p class="intro">Sign in to view the live call pipeline and saved call records.</p>
+    <form id="login-form" class="login-form">
+      <label>Username<input id="username" autocomplete="username" required></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+    </form>
+    <p id="login-notice" class="notice" role="alert"></p>
+  </section>
+  <main id="app" class="shell" hidden>
     <div class="topline"><span>FYP / Voice operations</span><span class="live"><span class="dot"></span>Local dashboard · extension 103</span></div>
     <h1>Call pipeline</h1>
     <p class="intro">Start Asterisk, call 103 from Linphone, and watch each turn move through speech capture, Whisper, intent, FAQ search, Qwen, and Piper.</p>
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="pipeline" type="button">Current pipeline</button>
+      <button class="tab" data-tab="admin" type="button">Admin call records</button>
+      <button id="logout" class="logout" type="button">Log out</button>
+    </div>
 
     <section class="services" aria-label="Service status">
       <div class="card"><div class="label">Phone server</div><div class="service-row"><span id="asterisk" class="state">Checking</span><button id="start" class="start" type="button">Start Asterisk</button></div><p class="meta" id="calls">Checking active calls…</p></div>
@@ -60,6 +93,7 @@
       <div class="card"><div class="label">Call records</div><div class="service-row"><span id="postgresql" class="state">Checking</span></div><p class="meta">PostgreSQL · transcripts and replies</p></div>
     </section>
 
+    <section id="pipeline-tab">
     <div class="main">
       <section class="panel" aria-label="Latest turn">
         <div class="panel-head"><h2>Latest turn</h2><span id="call-id" class="hint">Waiting for a call</span></div>
@@ -73,6 +107,14 @@
         <div id="timeline" class="timeline"><p id="empty" class="empty">No events yet. Start Asterisk, then call 103 and speak after the beep.</p></div>
       </section>
     </div>
+    </section>
+    <section id="admin-tab" hidden>
+      <div class="panel-head"><h2>Saved call records</h2><span class="hint">Select a call to inspect it</span></div>
+      <div class="history">
+        <section class="panel call-list" id="call-list"><p class="empty">Loading calls…</p></section>
+        <section class="panel admin-detail" id="call-detail"><p class="empty">Select a call from the list.</p></section>
+      </div>
+    </section>
     <p id="notice" class="notice" role="status" aria-live="polite"></p>
   </main>
   <script>
@@ -89,6 +131,61 @@
     let offset = 0;
     let latestCall = null;
     let eventBusy = false;
+    let selectedCall = null;
+
+    function showLogin() {
+      $('login').hidden = false;
+      $('app').hidden = true;
+    }
+
+    function showApp() {
+      $('login').hidden = true;
+      $('app').hidden = false;
+      pollStatus(); pollEvents();
+    }
+
+    function renderCallDetail(call) {
+      selectedCall = call;
+      $('call-detail').innerHTML = `
+        <div class="panel-head"><h2>Call ${escapeHtml(call.call_id)}</h2><span class="hint">${new Date(call.logged_at).toLocaleString()}</span></div>
+        <div class="field"><div class="label">Caller said</div><p class="value">${escapeHtml(call.transcript || '(no speech detected)')}</p></div>
+        <div class="field"><div class="label">Bot replied</div><p class="value">${escapeHtml(call.reply || '(empty reply)')}</p></div>
+        <div class="field"><div class="label">Processing details</div><p class="meta">Intent: ${escapeHtml(call.intent || 'unknown')} · Programme: ${escapeHtml(call.programme || 'unknown')} · Source: ${escapeHtml(call.reply_source || 'unknown')}</p></div>
+        <button class="delete" type="button" data-delete-call="${call.id}">Delete this call log</button>`;
+      document.querySelectorAll('.call-item').forEach(item => item.classList.toggle('selected', item.dataset.id === String(call.id)));
+      $('call-detail').querySelector('[data-delete-call]').addEventListener('click', () => deleteCall(call.id));
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
+    }
+
+    async function loadCalls() {
+      const response = await fetch('/api/calls', {cache: 'no-store'});
+      if (response.status === 401) { showLogin(); return; }
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not load calls');
+      const list = $('call-list');
+      list.innerHTML = '';
+      if (!data.calls.length) { list.innerHTML = '<p class="empty">No saved calls.</p>'; $('call-detail').innerHTML = '<p class="empty">No call selected.</p>'; return; }
+      data.calls.forEach(call => {
+        const item = document.createElement('button');
+        item.className = 'call-item'; item.dataset.id = call.id; item.type = 'button';
+        item.innerHTML = `${escapeHtml(call.call_id)}<small>${new Date(call.logged_at).toLocaleString()} · ${escapeHtml(call.intent || 'unknown')}</small>`;
+        item.addEventListener('click', () => renderCallDetail(call));
+        list.append(item);
+      });
+      renderCallDetail(data.calls.find(call => String(call.id) === String(selectedCall?.id)) || data.calls[0]);
+    }
+
+    async function deleteCall(id) {
+      if (!window.confirm('Delete this call log permanently?')) return;
+      const response = await fetch(`/api/calls/${id}/delete`, {method: 'POST'});
+      const data = await response.json();
+      if (!response.ok) { $('notice').textContent = data.error || 'Could not delete call'; return; }
+      $('notice').textContent = 'Call log deleted.';
+      await loadCalls();
+    }
 
     function detail(e) {
       if (e.stage === 'transcript' || e.stage === 'qwen_complete') return e.text || '(no speech detected)';
@@ -177,9 +274,27 @@
       } catch (error) { $('notice').textContent = error.message; $('start').disabled = false; }
       finally { $('start').textContent = 'Start Asterisk'; }
     });
-    pollStatus(); pollEvents();
-    setInterval(pollStatus, 5000);
-    setInterval(pollEvents, 1200);
+    document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', async () => {
+      document.querySelectorAll('[data-tab]').forEach(item => item.classList.toggle('active', item === button));
+      const admin = button.dataset.tab === 'admin';
+      $('pipeline-tab').hidden = admin;
+      $('admin-tab').hidden = !admin;
+      if (admin) {
+        try { await loadCalls(); } catch (error) { $('notice').textContent = error.message; }
+      }
+    }));
+    $('login-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      $('login-notice').textContent = '';
+      const response = await fetch('/api/login', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({username: $('username').value, password: $('password').value})});
+      const data = await response.json();
+      if (!response.ok) { $('login-notice').textContent = data.error || 'Login failed'; return; }
+      showApp();
+    });
+    $('logout').addEventListener('click', async () => { await fetch('/api/logout', {method: 'POST'}); showLogin(); });
+    fetch('/api/session').then(response => response.json()).then(data => data.authenticated ? showApp() : showLogin()).catch(showLogin);
+    setInterval(() => { if (!$('app').hidden) pollStatus(); }, 5000);
+    setInterval(() => { if (!$('app').hidden && !$('pipeline-tab').hidden) pollEvents(); }, 1200);
   </script>
 </body>
 </html>

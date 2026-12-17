@@ -95,7 +95,7 @@ def main():
     os.environ.setdefault("FYP_WHISPER_MODEL_DIR", whisper_cache)
     os.environ.setdefault("FYP_PIPER_MODEL", "/opt/kaavish-demo/voices/ur_PK-fasih-medium.onnx")
     os.environ.setdefault("PGDATABASE", "kaavish_demo")
-    os.environ.setdefault("PGPORT", "5434")
+    os.environ.setdefault("PGPORT", "5432")
     model = os.environ.get("FYP_WHISPER_MODEL", "medium")
     voice_mode = agi.get("agi_arg_3") == "voice"
     record_event(call_id, "call_started", extension=agi.get("agi_extension", ""))

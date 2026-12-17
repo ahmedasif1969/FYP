@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 import subprocess
 import time
 
@@ -15,8 +16,8 @@ def fetch_after(last_id):
         ") t"
     )
     result = subprocess.run(
-        ["runuser", "-u", "postgres", "--", "psql", "-X", "-q", "-A", "-t",
-         "-p", "5434", "-d", "kaavish_demo", "-c", query],
+        ["psql", "-X", "-q", "-A", "-t",
+         "-p", os.environ.get("PGPORT", "5432"), "-d", "kaavish_demo", "-c", query],
         capture_output=True, text=True, check=True,
     )
     return [json.loads(line) for line in result.stdout.splitlines() if line]
